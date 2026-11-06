@@ -131,7 +131,10 @@ def cli(tmp_path):
     source = (REPO / "speed").read_text()
     source = source.replace('SCRIPT_DIR="$(cd "$(dirname "$_speed_source")" && pwd)"',
                             "SCRIPT_DIR=" + shlex.quote(str(REPO)))
-    source = source.replace('source "${SCRIPT_DIR}/lib/deps.sh"', "# preflight omitted in isolated CLI tests")
+    # Load the dependency helpers that provider.sh needs, without running the preflight gate.
+    source = source.replace('source "${SCRIPT_DIR}/lib/deps.sh"',
+                            'eval "$(grep -vx speed_check_deps "${SCRIPT_DIR}/lib/deps.sh")"\n'
+                            "# preflight omitted in isolated CLI tests")
     entry.write_text(source)
     return entry
 

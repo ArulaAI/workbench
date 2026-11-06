@@ -163,7 +163,7 @@ _ci_canonical() {
 _ci_run_command() {
     local cmd="$1" out="$2" err="$3" rc=0 started=$SECONDS
     local -a limit=() hide=()
-    [[ -n "${_TIMEOUT_CMD:-}" ]] && limit=("$_TIMEOUT_CMD" -k 10 "$_CI_TIMEOUT")
+    [[ -n "${_TIMEOUT_CMD:-}" ]] && limit=("$_TIMEOUT_CMD" --kill-after=10 "$_CI_TIMEOUT")
     # Project commands (gates, evals) never see the tokens meant for scanners.
     if [[ "${_CI_HIDE_SECRETS:-}" == true ]]; then
         local name
