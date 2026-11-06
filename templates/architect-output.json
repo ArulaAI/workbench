@@ -35,18 +35,6 @@
               }
             }
           },
-          "spec_references": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["spec", "section", "requirement"],
-              "properties": {
-                "spec": { "type": "string" },
-                "section": { "type": "string" },
-                "requirement": { "type": "string" }
-              }
-            }
-          },
           "rationale": {
             "type": "string",
             "description": "Why this task exists with these boundaries"
