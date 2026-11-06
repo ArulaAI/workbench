@@ -224,7 +224,7 @@ _build_verify_message() {
         title=$(jq -r '.title' "$f")
         desc=$(jq -r '.description' "$f")
         criteria=$(jq -r "$TASK_CRITERIA_JQ" "$f")
-        deps=$(jq -r '.depends_on | join(", ")' "$f")
+        deps=$(jq -r '(.depends_on // []) | join(", ")' "$f")
         files=$(jq -r '.files_touched // [] | join(", ")' "$f")
 
         task_plan+="### Task ${id}: ${title}

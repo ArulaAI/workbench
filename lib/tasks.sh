@@ -378,7 +378,7 @@ task_print_graph() {
         id=$(jq -r '.id' "$f")
         title=$(jq -r '.title' "$f")
         status=$(jq -r '.status' "$f")
-        deps=$(jq -r '.depends_on | join(", ")' "$f")
+        deps=$(jq -r '(.depends_on // []) | join(", ")' "$f")
 
         local status_icon status_color
         local timeout_count retry_count

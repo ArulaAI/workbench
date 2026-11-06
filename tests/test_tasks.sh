@@ -877,6 +877,24 @@ test_review_cycle() {
 
 echo ""
 echo "Task CRUD and state machine tests"
+# ── Task graph ────────────────────────────────────────────────────────────────
+
+test_graph_tolerates_task_without_depends_on() {
+    # Hand-written task files, such as the payments fixture's round-0 tasks, may omit depends_on.
+    echo '{"id":"1","title":"Hand-written task","status":"done"}' > "${TASKS_DIR}/1.json"
+    local output rc=0
+    # speed runs with errexit, so a failing jq inside the graph aborts the command.
+    # A separate bash keeps errexit active; this harness calls tests under ||.
+    output=$(LIB_DIR="$LIB_DIR" bash -c 'set -euo pipefail
+        COLOR_DIM="" COLOR_SUCCESS="" COLOR_ERROR="" COLOR_WARN="" COLOR_STEP="" COLOR_ACCENT="" BOLD="" RESET=""
+        SYM_CHECK="" SYM_CROSS="" SYM_WARN="" SYM_ARROW="" SYM_PENDING="" SYM_RUNNING=""
+        log_error() { :; }; log_warn() { :; }; log_step() { :; }; log_success() { :; }
+        source "${LIB_DIR}/tasks.sh"
+        task_print_graph' 2>&1) || rc=$?
+    assert_exit_code 0 "$rc" "task_print_graph" || return 1
+    [[ "$output" == *"Hand-written task"* ]] || { echo "    ASSERT: graph does not list the task" >&2; return 1; }
+}
+
 echo "──────────────────────────────────────"
 
 # task_create
@@ -953,6 +971,9 @@ run_test test_topo_sort_single_task
 run_test test_full_lifecycle
 run_test test_retry_lifecycle
 run_test test_review_cycle
+
+# Task graph
+run_test test_graph_tolerates_task_without_depends_on
 
 echo ""
 echo "──────────────────────────────────────"
