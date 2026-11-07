@@ -1,0 +1,77 @@
+"""speed flow runs plan, run, diagnose, review, security, eval, integrate and ci in order.
+
+No model is called: the agent CLI is a stub that records its arguments and fails,
+so a flow stops at the first step that needs it, and --from skips earlier steps.
+"""
+
+import subprocess
+from pathlib import Path
+
+SPEED_DIR = Path(__file__).resolve().parent.parent
+SPEED = SPEED_DIR / "speed"
+ENV = {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "NO_COLOR": "1", "HOME": "/tmp",
+       "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+def _project(tmp_path: Path) -> Path:
+    repo = tmp_path / "proj"
+    for kind in ("product", "tech"):
+        (repo / "specs" / kind).mkdir(parents=True)
+        (repo / "specs" / kind / "x.md").write_text(f"# X {kind}\n")
+    (repo / "specs/product/overview.md").write_text("# Vision\n")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True, env=ENV)
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=ENV)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True, env=ENV)
+    return repo
+
+
+def _stub_claude(tmp_path: Path) -> tuple[Path, Path]:
+    calls = tmp_path / "claude-calls.log"
+    stub = tmp_path / "claude"
+    stub.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\necho "blocked" >&2\nexit 97\n')
+    stub.chmod(0o755)
+    return stub, calls
+
+
+def _flow(repo: Path, stub: Path, *args: str) -> subprocess.CompletedProcess:
+    env = {**ENV, "CLAUDE_BIN": str(stub)}
+    return subprocess.run([str(SPEED), "flow", *args], check=False, cwd=repo, capture_output=True,
+                          text=True, env=env, timeout=300)
+
+
+def test_bad_input_is_a_config_error(tmp_path):
+    repo = _project(tmp_path)
+    stub, calls = _stub_claude(tmp_path)
+    assert _flow(repo, stub).returncode == 3
+    assert _flow(repo, stub, "specs/tech/nope.md").returncode == 3
+    assert _flow(repo, stub, "specs/tech/x.md", "--max-tasks", "0").returncode == 3
+    assert _flow(repo, stub, "specs/tech/x.md", "--budget", "ten").returncode == 3
+    bad_from = _flow(repo, stub, "specs/tech/x.md", "--from", "deploy")
+    assert bad_from.returncode == 3 and "--from must be one of" in bad_from.stdout + bad_from.stderr
+    assert not calls.exists()
+
+
+def test_flow_stops_at_the_first_failed_step_and_prints_a_summary(tmp_path):
+    repo = _project(tmp_path)
+    stub, calls = _stub_claude(tmp_path)
+    r = _flow(repo, stub, "specs/tech/x.md")
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    assert "SPEED flow summary: x" in out
+    assert "plan       failed" in out
+    assert "Flow stopped at plan" in out
+    assert "[flow] run" not in out  # nothing after the failed step ran
+    assert "Audit: skipped (--skip-audit)" in out
+
+
+def test_from_skips_earlier_steps_without_calling_a_model(tmp_path):
+    repo = _project(tmp_path)
+    stub, calls = _stub_claude(tmp_path)
+    r = _flow(repo, stub, "specs/tech/x.md", "--from", "eval")
+    out = r.stdout + r.stderr
+    for step in ("plan", "run", "diagnose", "review", "security"):
+        assert f"{step:<10} skipped (--from)" in out, out
+    assert "[flow] eval" in out and "[flow] plan" not in out
+    assert "Flow stopped at eval" in out  # x was never planned, so eval has no tasks
+    assert r.returncode == 1
+    assert not calls.exists()
