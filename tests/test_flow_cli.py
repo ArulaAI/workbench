@@ -87,3 +87,33 @@ def test_speed_all_uses_the_flow_spec_from_speed_toml(tmp_path):
     assert "SPEED flow: x" in out and "Spec: specs/tech/x.md" in out, out
     assert "Task budget: at most 1 task(s)" in out
     assert "Flow stopped at plan" in out and r.returncode == 1
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True, env=ENV).stdout
+
+
+def test_a_full_run_sets_aside_the_earlier_run_of_the_feature(tmp_path):
+    repo = _project(tmp_path)
+    old = repo / ".speed/features/x"
+    (old / "tasks").mkdir(parents=True)
+    (old / "tasks/1.json").write_text('{"id": "1", "status": "done"}')
+    _git(repo, "branch", "speed/x/task-1-old")
+    stub, calls = _stub_claude(tmp_path)
+    out = (r := _flow(repo, stub, "specs/tech/x.md")).stdout + r.stderr
+    assert "Set aside the earlier run of x" in out, out
+    branches = _git(repo, "branch", "--list", "--format=%(refname:short)").split()
+    assert "speed/x/task-1-old" not in branches
+    assert any(b.startswith("archive/") and b.endswith("/speed/x/task-1-old") for b in branches)
+    archived = list((repo / ".speed/archive").glob("*/x/tasks/1.json"))
+    assert len(archived) == 1
+
+
+def test_a_run_from_a_later_step_keeps_the_earlier_state(tmp_path):
+    repo = _project(tmp_path)
+    (repo / ".speed/features/x/tasks").mkdir(parents=True)
+    _git(repo, "branch", "speed/x/task-1-old")
+    stub, calls = _stub_claude(tmp_path)
+    out = (r := _flow(repo, stub, "specs/tech/x.md", "--from", "eval")).stdout + r.stderr
+    assert "Set aside" not in out
+    assert "speed/x/task-1-old" in _git(repo, "branch", "--list")

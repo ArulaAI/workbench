@@ -15,7 +15,9 @@
 # speed ci run never pushes or opens a PR.
 #
 # --from STEP starts at a later step, for example after fixing the step that
-# failed, so plan and run are not repeated.
+# failed, so plan and run are not repeated. A run from plan first sets aside
+# any earlier run of the same feature, so every full run builds afresh. The
+# flow stops at review when the reviewer does not approve every task.
 #
 # `speed all` is the same command. With no spec file, it uses [flow] spec from
 # speed.toml, and [flow] max_tasks sets the default task budget.
@@ -115,6 +117,59 @@ cmd_flow() {
         return 1
     }
 
+    # A full run starts with no state from an earlier run of this feature;
+    # speed run would otherwise reuse the old task branches instead of building.
+    # Nothing is deleted: the state moves to .speed/archive/<time>/ and the
+    # branches are renamed under archive/<time>/.
+    _flow_archive_previous_run() {
+        local feature_dir="${FEATURES_DIR}/${feature}" wt_root="${STATE_DIR}/worktrees/${feature}"
+        local refs ref wt stamp count=0
+        refs=$(_git for-each-ref --format='%(refname:short)' "refs/heads/speed/${feature}/")
+        [[ -d "$feature_dir" || -n "$refs" ]] || return 0
+        stamp=$(date +%Y%m%d-%H%M%S)
+        for wt in "$wt_root"/task-*; do
+            [[ -d "$wt" ]] || continue
+            if ! _git worktree remove "$wt" 2>/dev/null; then
+                log_error "An earlier run left uncommitted work in ${wt}. Commit or remove it, then run again."
+                return 1
+            fi
+        done
+        _git worktree prune 2>/dev/null || true
+        while IFS= read -r ref; do
+            [[ -n "$ref" ]] || continue
+            _git branch -m "$ref" "archive/${stamp}/${ref}" || return 1
+            count=$((count + 1))
+        done <<< "$refs"
+        if [[ -d "$feature_dir" ]]; then
+            mkdir -p "${STATE_DIR}/archive/${stamp}"
+            mv "$feature_dir" "${STATE_DIR}/archive/${stamp}/${feature}" || return 1
+        fi
+        log_info "Set aside the earlier run of ${feature}: state in .speed/archive/${stamp}/, ${count} branch(es) under archive/${stamp}/"
+    }
+
+    _flow_plan() {
+        _flow_archive_previous_run || return 1
+        env "$guardian_env" "$speed_bin" plan "${plan_args[@]}"
+    }
+
+    # speed review exits 0 when it requests changes; the flow must not go on to
+    # integrate a task the reviewer rejected.
+    _flow_review() {
+        env "$guardian_env" "$speed_bin" --feature "$feature" review || return $?
+        local f not_approved=""
+        for f in "${FEATURES_DIR}/${feature}/tasks"/*.json; do
+            [[ -f "$f" ]] || continue
+            if [[ "$(jq -r '.status // ""' "$f")" != done \
+                  || "$(jq -r '.review_verdict // ""' "$f")" == request_changes ]]; then
+                not_approved+=" $(jq -r '.id' "$f")"
+            fi
+        done
+        if [[ -n "$not_approved" ]]; then
+            log_error "The reviewer did not approve task(s):${not_approved}. Address the review above, then run speed flow --from run"
+            return 1
+        fi
+    }
+
     _flow_diagnose_done_tasks() {
         local tasks_dir="${FEATURES_DIR}/${feature}/tasks" f id any=false
         for f in "$tasks_dir"/*.json; do
@@ -130,10 +185,10 @@ cmd_flow() {
         fi
     }
 
-    _flow_step plan env "$guardian_env" "$speed_bin" plan "${plan_args[@]}" \
+    _flow_step plan _flow_plan \
     && _flow_step run "$speed_bin" --feature "$feature" run \
     && _flow_step diagnose _flow_diagnose_done_tasks \
-    && _flow_step review env "$guardian_env" "$speed_bin" --feature "$feature" review \
+    && _flow_step review _flow_review \
     && _flow_step security "$speed_bin" --feature "$feature" security \
     && _flow_step integrate env "$guardian_env" MAIN_BRANCH="$base_branch" \
            "$speed_bin" --feature "$feature" integrate --yes \
