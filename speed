@@ -12,6 +12,7 @@
 #   verify                  Blind-verify the plan against the product spec
 #   run [options]           Execute pending tasks with parallel agents
 #   diagnose --task ID      Count failure-class signals on a task's diff
+#   flow|all [spec-file]    Run plan, run, diagnose, review, security, integrate, eval and ci
 #   status                  Show SPEED state and progress
 #   coherence [--resolve]    Check cross-task consistency before integration
 #   integrate               Merge completed branches into main
@@ -147,7 +148,7 @@ speed_help() {
     echo -e "    ${COLOR_STEP}verify${RESET}                       Blind-verify plan against product spec"
     echo -e "    ${COLOR_STEP}run${RESET}  [options]               Execute pending tasks with parallel agents"
     echo -e "    ${COLOR_STEP}diagnose${RESET} --task ID            Count failure-class signals on a task's diff (writes risk-surface.yaml)"
-    echo -e "    ${COLOR_STEP}flow${RESET} <spec-file> [opts]       Run plan, run, diagnose, review, security, integrate, eval and ci in order"
+    echo -e "    ${COLOR_STEP}flow${RESET}|${COLOR_STEP}all${RESET} [spec-file] [opts]   Run plan, run, diagnose, review, security, integrate, eval and ci in order"
     echo -e "    ${COLOR_STEP}status${RESET} [--defects]            Show SPEED state and progress"
     echo -e "    ${COLOR_STEP}define${RESET} feature <name>          Review feature findings"
     echo -e "    ${COLOR_STEP}define${RESET} defects [filters]       Review/export the defect portfolio"
@@ -336,7 +337,7 @@ main() {
         verify)    cmd_verify "$@" ;;
         run)       cmd_run "$@" ;;
         diagnose)  cmd_diagnose "$@" ;;
-        flow)      cmd_flow "$@" ;;
+        flow|all)  cmd_flow "$@" ;;
         security)  cmd_security "$@" ;;
         define)    cmd_define "$@" ;;
         status)    cmd_status "$@" ;;

@@ -300,6 +300,14 @@ def emit(data: dict) -> None:
         if val is not None:
             print(f"TOML_PLAN_MAX_TASKS='{shell_escape(str(val))}'")
 
+    # [flow] section: what `speed flow` / `speed all` runs when no spec is given
+    flow = data.get("flow", {})
+    if isinstance(flow, dict):
+        for key in ("spec", "max_tasks"):
+            val = flow.get(key)
+            if val is not None:
+                print(f"TOML_FLOW_{key.upper()}='{shell_escape(str(val))}'")
+
     # [ci] section
     ci = data.get("ci", {})
     if isinstance(ci, dict):

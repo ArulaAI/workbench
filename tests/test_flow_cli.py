@@ -75,3 +75,15 @@ def test_from_skips_earlier_steps_without_calling_a_model(tmp_path):
     assert "Flow stopped at eval" in out  # x was never planned, so eval has no tasks
     assert r.returncode == 1
     assert not calls.exists()
+
+
+def test_speed_all_uses_the_flow_spec_from_speed_toml(tmp_path):
+    repo = _project(tmp_path)
+    (repo / "speed.toml").write_text('[flow]\nspec = "specs/tech/x.md"\nmax_tasks = 1\n')
+    stub, calls = _stub_claude(tmp_path)
+    env = {**ENV, "CLAUDE_BIN": str(stub)}
+    r = subprocess.run([str(SPEED), "all"], check=False, cwd=repo, capture_output=True, text=True, env=env, timeout=300)
+    out = r.stdout + r.stderr
+    assert "SPEED flow: x" in out and "Spec: specs/tech/x.md" in out, out
+    assert "Task budget: at most 1 task(s)" in out
+    assert "Flow stopped at plan" in out and r.returncode == 1

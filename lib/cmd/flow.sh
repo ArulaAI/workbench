@@ -17,11 +17,14 @@
 # --from STEP starts at a later step, for example after fixing the step that
 # failed, so plan and run are not repeated.
 #
-# Usage: speed flow <spec-file> [--from STEP] [--max-tasks N] [--budget MINUTES]
-#                    [--with-audit] [--with-guardian] [--full-ci]
+# `speed all` is the same command. With no spec file, it uses [flow] spec from
+# speed.toml, and [flow] max_tasks sets the default task budget.
+#
+# Usage: speed flow|all [spec-file] [--from STEP] [--max-tasks N] [--budget MINUTES]
+#                       [--with-audit] [--with-guardian] [--full-ci]
 
 cmd_flow() {
-    local spec_file="" max_tasks=2 budget_min=10
+    local spec_file="" max_tasks="${TOML_FLOW_MAX_TASKS:-2}" budget_min=10
     local with_audit=false with_guardian=false full_ci=false from_step=plan
     local steps="plan run diagnose review security integrate eval ci"
     while [[ $# -gt 0 ]]; do
@@ -42,9 +45,10 @@ cmd_flow() {
         esac
     done
 
+    spec_file="${spec_file:-${TOML_FLOW_SPEC:-}}"
     if [[ -z "$spec_file" ]]; then
-        log_error "Required: a spec file"
-        echo "Usage: speed flow <spec-file> [--from STEP] [--max-tasks N] [--budget MINUTES] [--with-audit] [--with-guardian] [--full-ci]"
+        log_error "Required: a spec file, or [flow] spec in speed.toml"
+        echo "Usage: speed flow|all [spec-file] [--from STEP] [--max-tasks N] [--budget MINUTES] [--with-audit] [--with-guardian] [--full-ci]"
         exit "$EXIT_CONFIG_ERROR"
     fi
     if [[ ! -f "$spec_file" && ! -f "${PROJECT_ROOT}/${spec_file}" ]]; then
