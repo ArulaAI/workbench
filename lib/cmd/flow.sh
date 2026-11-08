@@ -152,6 +152,22 @@ cmd_flow() {
         env "$guardian_env" "$speed_bin" plan "${plan_args[@]}"
     }
 
+    # speed run exits 0 when tasks are blocked or never started (a blocked task
+    # holds back the tasks that depend on it); every later step needs them done.
+    _flow_run() {
+        "$speed_bin" --feature "$feature" run || return $?
+        local f status not_done=""
+        for f in "${FEATURES_DIR}/${feature}/tasks"/*.json; do
+            [[ -f "$f" ]] || continue
+            status=$(jq -r '.status // "pending"' "$f")
+            [[ "$status" == done ]] || not_done+=" $(jq -r '.id' "$f") (${status})"
+        done
+        if [[ -n "$not_done" ]]; then
+            log_error "Not every task finished:${not_done}. Run speed --feature ${feature} status for the supervisor's advice, resolve it (for example speed retry --task-id ID --context \"...\"), then run speed flow --from run"
+            return 1
+        fi
+    }
+
     # speed review exits 0 when it requests changes; the flow must not go on to
     # integrate a task the reviewer rejected.
     _flow_review() {
@@ -186,7 +202,7 @@ cmd_flow() {
     }
 
     _flow_step plan _flow_plan \
-    && _flow_step run "$speed_bin" --feature "$feature" run \
+    && _flow_step run _flow_run \
     && _flow_step diagnose _flow_diagnose_done_tasks \
     && _flow_step review _flow_review \
     && _flow_step security "$speed_bin" --feature "$feature" security \

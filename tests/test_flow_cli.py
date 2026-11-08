@@ -4,6 +4,7 @@ No model is called: the agent CLI is a stub that records its arguments and fails
 so a flow stops at the first step that needs it, and --from skips earlier steps.
 """
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -117,3 +118,23 @@ def test_a_run_from_a_later_step_keeps_the_earlier_state(tmp_path):
     out = (r := _flow(repo, stub, "specs/tech/x.md", "--from", "eval")).stdout + r.stderr
     assert "Set aside" not in out
     assert "speed/x/task-1-old" in _git(repo, "branch", "--list")
+
+
+def test_flow_stops_at_run_when_a_blocked_task_holds_back_the_rest(tmp_path):
+    repo = _project(tmp_path)
+    tasks = repo / ".speed/features/x/tasks"
+    tasks.mkdir(parents=True)
+    common = {"description": "d", "acceptance_criteria": [], "files_touched": ["a.txt"]}
+    (tasks / "1.json").write_text(json.dumps({**common, "id": "1", "title": "T1", "status": "blocked",
+                                              "depends_on": [], "branch": "speed/x/task-1-t1"}))
+    (tasks / "2.json").write_text(json.dumps({**common, "id": "2", "title": "T2", "status": "pending",
+                                              "depends_on": ["1"], "branch": "speed/x/task-2-t2"}))
+    (repo / ".speed/features/x/state.json").write_text('{"status": "idle", "agents": []}')
+    (repo / ".speed/active_feature").write_text("x\n")
+    stub, calls = _stub_claude(tmp_path)
+    r = _flow(repo, stub, "specs/tech/x.md", "--from", "run")
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    assert "Not every task finished: 1 (blocked) 2 (pending)" in out, out
+    assert "Flow stopped at run" in out and "[flow] review" not in out
+    assert not calls.exists()
