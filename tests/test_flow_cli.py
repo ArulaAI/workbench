@@ -138,3 +138,14 @@ def test_flow_stops_at_run_when_a_blocked_task_holds_back_the_rest(tmp_path):
     assert "Not every task finished: 1 (blocked) 2 (pending)" in out, out
     assert "Flow stopped at run" in out and "[flow] review" not in out
     assert not calls.exists()
+
+
+def test_a_failing_ci_step_still_prints_the_summary(tmp_path):
+    repo = _project(tmp_path)
+    stub, calls = _stub_claude(tmp_path)
+    r = _flow(repo, stub, "specs/tech/x.md", "--from", "ci")  # x was never planned, so ci rejects it
+    out = r.stdout + r.stderr
+    assert r.returncode == 1, out
+    assert "[flow] ci" in out and "Unknown check for --skip" not in out, out
+    assert "SPEED flow summary: x" in out and "ci         failed" in out
+    assert "Flow stopped at ci" in out

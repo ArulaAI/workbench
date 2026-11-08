@@ -83,8 +83,12 @@ cmd_flow() {
     [[ "$with_guardian" == true ]] && guardian_env="SKIP_GUARDIAN=${SKIP_GUARDIAN:-false}"
     local -a plan_args=("$spec_file" --single-call --max-tasks "$max_tasks")
     [[ "$with_audit" == true ]] || plan_args+=(--skip-audit)
-    local -a ci_args=(--skip codeql)
-    [[ "$full_ci" == true ]] && ci_args=()
+    # CodeQL takes minutes, so the flow skips it, but only where the project has it:
+    # speed ci rejects --skip for a check it would not run.
+    local -a ci_args=()
+    if [[ "$full_ci" != true ]] && "$speed_bin" ci --list 2>/dev/null | grep -qx codeql; then
+        ci_args=(--skip codeql)
+    fi
 
     log_header "SPEED flow: ${feature}"
     log_info "Spec: ${spec_file} | Branch: ${base_branch} | Budget: ${budget_min} min"
@@ -209,7 +213,8 @@ cmd_flow() {
     && _flow_step integrate env "$guardian_env" MAIN_BRANCH="$base_branch" \
            "$speed_bin" --feature "$feature" integrate --yes \
     && _flow_step eval "$speed_bin" --feature "$feature" eval \
-    && _flow_step ci "$speed_bin" ci ${ci_args[@]+"${ci_args[@]}"}
+    && _flow_step ci "$speed_bin" --feature "$feature" ci ${ci_args[@]+"${ci_args[@]}"} \
+    || true   # errexit applies to the last command of an && list; failed_step records it
 
     local total=$((SECONDS - flow_start)) budget=$((budget_min * 60))
     log_header "SPEED flow summary: ${feature}"
