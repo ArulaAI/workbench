@@ -493,7 +493,9 @@ PYTHON_EOF
     # ── Post-integration: observation extraction ─────────────────
     echo ""
     local run_learn="n"
-    if _integrate_has_tty; then
+    if [[ "$assume_yes" == true ]]; then
+        run_learn="y"   # --yes takes the prompt's default instead of waiting for an answer
+    elif _integrate_has_tty; then
         read -r -p "Integration complete. Run observation extraction? [Y/n] " run_learn </dev/tty || run_learn="n"
         run_learn="${run_learn:-y}"
     else

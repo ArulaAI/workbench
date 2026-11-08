@@ -163,6 +163,7 @@ test_other_target_branch_needs_confirmation() {
     check "merges nothing when it refuses" '! git -C "${WORK}/project" merge-base --is-ancestor speed/demo/task-1 main'
     SKIP_GUARDIAN=true run_integrate --yes
     check "merges into main with --yes" '[[ $RC -eq 0 ]] && git -C "${WORK}/project" merge-base --is-ancestor speed/demo/task-2 main'
+    check "--yes runs observation extraction without asking" '! grep -q "No terminal, so skipping observation extraction" <<< "$OUTPUT" && ! grep -q "Run observation extraction?" <<< "$OUTPUT"'
     teardown
 }
 
