@@ -147,7 +147,7 @@ speed_help() {
     echo -e "    ${COLOR_STEP}verify${RESET}                       Blind-verify plan against product spec"
     echo -e "    ${COLOR_STEP}run${RESET}  [options]               Execute pending tasks with parallel agents"
     echo -e "    ${COLOR_STEP}diagnose${RESET} --task ID            Count failure-class signals on a task's diff (writes risk-surface.yaml)"
-    echo -e "    ${COLOR_STEP}flow${RESET} <spec-file> [opts]       Run plan, run, diagnose, review, security, eval, integrate and ci in order"
+    echo -e "    ${COLOR_STEP}flow${RESET} <spec-file> [opts]       Run plan, run, diagnose, review, security, integrate, eval and ci in order"
     echo -e "    ${COLOR_STEP}status${RESET} [--defects]            Show SPEED state and progress"
     echo -e "    ${COLOR_STEP}define${RESET} feature <name>          Review feature findings"
     echo -e "    ${COLOR_STEP}define${RESET} defects [filters]       Review/export the defect portfolio"

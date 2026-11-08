@@ -1,4 +1,4 @@
-"""speed flow runs plan, run, diagnose, review, security, eval, integrate and ci in order.
+"""speed flow runs plan, run, diagnose, review, security, integrate, eval and ci in order.
 
 No model is called: the agent CLI is a stub that records its arguments and fails,
 so a flow stops at the first step that needs it, and --from skips earlier steps.
@@ -69,7 +69,7 @@ def test_from_skips_earlier_steps_without_calling_a_model(tmp_path):
     stub, calls = _stub_claude(tmp_path)
     r = _flow(repo, stub, "specs/tech/x.md", "--from", "eval")
     out = r.stdout + r.stderr
-    for step in ("plan", "run", "diagnose", "review", "security"):
+    for step in ("plan", "run", "diagnose", "review", "security", "integrate"):
         assert f"{step:<10} skipped (--from)" in out, out
     assert "[flow] eval" in out and "[flow] plan" not in out
     assert "Flow stopped at eval" in out  # x was never planned, so eval has no tasks

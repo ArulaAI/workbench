@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # flow.sh — The whole workflow for one spec, in order, as one command.
 #
-#   plan → run → diagnose → review → security → eval → integrate → ci
+#   plan → run → diagnose → review → security → integrate → eval → ci
 #
 # Each step runs as its own `speed` process, so a step that exits does not
 # end the flow without a summary. The flow stops at the first step that
@@ -23,7 +23,7 @@
 cmd_flow() {
     local spec_file="" max_tasks=2 budget_min=10
     local with_audit=false with_guardian=false full_ci=false from_step=plan
-    local steps="plan run diagnose review security eval integrate ci"
+    local steps="plan run diagnose review security integrate eval ci"
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --from) _need_value "$@"; from_step="$2"; shift 2 ;;
@@ -84,7 +84,7 @@ cmd_flow() {
     log_info "Spec: ${spec_file} | Branch: ${base_branch} | Budget: ${budget_min} min"
     local from_note=""
     [[ "$from_step" != plan ]] && from_note=" (from ${from_step})"
-    log_info "Steps: plan → run → diagnose → review → security → eval → integrate → ci${from_note}"
+    log_info "Steps: plan → run → diagnose → review → security → integrate → eval → ci${from_note}"
 
     # Step results, one "name<TAB>status<TAB>seconds" line each (Bash 3.2: no associative arrays).
     local results="" flow_start=$SECONDS failed_step=""
@@ -131,9 +131,9 @@ cmd_flow() {
     && _flow_step diagnose _flow_diagnose_done_tasks \
     && _flow_step review env "$guardian_env" "$speed_bin" --feature "$feature" review \
     && _flow_step security "$speed_bin" --feature "$feature" security \
-    && _flow_step eval "$speed_bin" --feature "$feature" eval \
     && _flow_step integrate env "$guardian_env" MAIN_BRANCH="$base_branch" \
            "$speed_bin" --feature "$feature" integrate --yes \
+    && _flow_step eval "$speed_bin" --feature "$feature" eval \
     && _flow_step ci "$speed_bin" ci ${ci_args[@]+"${ci_args[@]}"}
 
     local total=$((SECONDS - flow_start)) budget=$((budget_min * 60))
@@ -154,5 +154,5 @@ cmd_flow() {
         log_error "Flow stopped at ${failed_step}. See its output above, fix the cause, then run the remaining steps or speed flow again."
         exit 1
     fi
-    log_success "Flow complete: ${feature} planned, built, diagnosed, reviewed, audited, evaluated, integrated into ${base_branch} and checked"
+    log_success "Flow complete: ${feature} planned, built, diagnosed, reviewed, audited, integrated into ${base_branch}, evaluated and checked"
 }
