@@ -283,10 +283,12 @@ cmd_test_rules() {
             if [[ -f "$expected_file" ]]; then
                 # Compare match IDs against expected
                 local result
-                result=$($(_context_python) -c "
+                # The matches go in on stdin and the path as an argument: pasted into the
+                # program text, JSON escapes such as \n were rewritten and json.loads failed.
+                result=$(printf '%s' "$matches" | $(_context_python) -c "
 import json, sys
-matches = json.loads('''${matches}''')
-with open('${expected_file}') as f:
+matches = json.loads(sys.stdin.read())
+with open(sys.argv[1]) as f:
     expected = json.load(f)
 
 got_ids = sorted(m.get('ruleId', m.get('id', '')) for m in matches)
@@ -302,7 +304,7 @@ else:
     if missing: parts.append(f'missing: {sorted(missing)}')
     if extra: parts.append(f'unexpected: {sorted(extra)}')
     print('FAIL ' + ', '.join(parts))
-" 2>/dev/null || echo "PASS")
+" "$expected_file" 2>/dev/null || echo "FAIL could not compare the matches with ${fname}.expected.json")
 
                 if [[ "$result" == "PASS" ]]; then
                     echo -e "    ${COLOR_STEP}PASS${RESET}: ${fname} (${match_count} matches)"

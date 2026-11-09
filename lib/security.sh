@@ -60,11 +60,13 @@ security_sast_parse() {
     local py_bin
     py_bin=$(_context_python)
 
-    "$py_bin" - <<PYEOF
+    # Paths go in as arguments: a Windows path such as C:\Users\... pasted into a
+    # Python string literal is read as escape sequences.
+    "$py_bin" - "$raw_json_path" "$output_path" <<PYEOF
 import json, sys, os
 
-raw_path = """${raw_json_path}"""
-out_path = """${output_path}"""
+raw_path = sys.argv[1]
+out_path = sys.argv[2]
 
 def _map_semgrep_category(check_id):
     """Map a Semgrep check_id pattern to an OWASP category string."""
@@ -172,11 +174,13 @@ security_sca_parse() {
     local py_bin
     py_bin=$(_context_python)
 
-    "$py_bin" - <<PYEOF
+    # Paths go in as arguments: a Windows path such as C:\Users\... pasted into a
+    # Python string literal is read as escape sequences.
+    "$py_bin" - "$raw_json_path" "$output_path" <<PYEOF
 import json, sys, os
 
-raw_path = """${raw_json_path}"""
-out_path = """${output_path}"""
+raw_path = sys.argv[1]
+out_path = sys.argv[2]
 
 def _map_npm_severity(raw):
     mapping = {

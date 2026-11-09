@@ -44,29 +44,33 @@ context_build_layer1() {
     local fresh="${1:-false}"
     local spec_files_json="${2:-}"  # Optional: JSON string of {path: content}
 
-    local py_fresh="False"
-    [[ "$fresh" == "true" ]] && py_fresh="True"
-
-    local py_cmd="
+    local speed_dir project_root spec_file rc=0
+    speed_dir="${SPEED_DIR_PY:-$(cygpath -m "${SPEED_DIR}" 2>/dev/null || printf '%s' "${SPEED_DIR}")}"
+    project_root="${PROJECT_ROOT_PY:-$(cygpath -m "${PROJECT_ROOT}" 2>/dev/null || printf '%s' "${PROJECT_ROOT}")}"
+    spec_file=$(_ctx_value_file "$spec_files_json") || return 1
+    # Values go in as arguments and a file, never into the program text (see _ctx_value_file):
+    # pasted there, the JSON's \n escapes became raw newlines, json.loads failed, and every
+    # multi-line spec was silently dropped from the spec alignment.
+    $(_context_python) -c '
 import sys, json
-sys.path.insert(0, '${SPEED_DIR_PY:-$(cygpath -m "${SPEED_DIR}" 2>/dev/null || printf '%s' "${SPEED_DIR}")}')
+speed_dir, project_root, fresh, spec_path = sys.argv[1:5]
+sys.path.insert(0, speed_dir)
 from lib.context.layer1 import build_layer1
 
 spec_files = None
-spec_json = '''${spec_files_json}'''
+with open(spec_path, encoding="utf-8", errors="replace", newline="") as f:
+    spec_json = f.read()
 if spec_json.strip():
     try:
         spec_files = json.loads(spec_json)
-    except: pass
+    except ValueError:
+        pass
 
-result = build_layer1(
-    '${PROJECT_ROOT_PY:-$(cygpath -m "${PROJECT_ROOT}" 2>/dev/null || printf '%s' "${PROJECT_ROOT}")}',
-    fresh=${py_fresh},
-    spec_files=spec_files,
-)
+result = build_layer1(project_root, fresh=(fresh == "true"), spec_files=spec_files)
 print(json.dumps(result))
-"
-    $(_context_python) -c "$py_cmd"
+' "$speed_dir" "$project_root" "$fresh" "$spec_file" || rc=$?
+    rm -f "$spec_file"
+    return "$rc"
 }
 
 
@@ -242,14 +246,37 @@ PYTHON_EOF
 }
 
 
+
+# Hand a shell value to one of the Python programs below as a file. Pasting a
+# value into a """...""" literal let Python interpret its backslash escapes (a
+# diff's \b reached the reviewer as a backspace and \n as a line break), and a
+# """ inside the value ended the string. Prints the file's path.
+_ctx_value_file() {
+    local f
+    # Under the project's .speed/ when there is one, so an interrupted run leaves the copy
+    # beside the state it came from, not in the shared temp directory.
+    local dir="${STATE_DIR:+${STATE_DIR}/tmp}"
+    dir="${dir:-${TMPDIR:-/tmp}}"
+    mkdir -p "$dir" 2>/dev/null || dir="${TMPDIR:-/tmp}"
+    f=$(mktemp "${dir}/speed-ctx.XXXXXX") || return 1
+    printf '%s' "$1" > "$f" || { rm -f "$f"; return 1; }
+    printf '%s\n' "$f"
+}
+
 context_assemble_verifier() {
     local product_spec_content="$1"
     local all_tasks_dir="$2"
     local cross_cutting_json="${3:-}"
     local contract_file="${4:-}"
 
-    $(_context_python) - "$all_tasks_dir" "$contract_file" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_product_spec_content; _ctx_product_spec_content=$(_ctx_value_file "$product_spec_content") || return 1
+    local _ctx_cross_cutting_json; _ctx_cross_cutting_json=$(_ctx_value_file "$cross_cutting_json") || { rm -f "$_ctx_product_spec_content"; return 1; }
+    SPEED_CTX_PRODUCT_SPEC_CONTENT="$_ctx_product_spec_content" SPEED_CTX_CROSS_CUTTING_JSON="$_ctx_cross_cutting_json" $(_context_python) - "$all_tasks_dir" "$contract_file" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 all_tasks_dir = sys.argv[1]
@@ -258,7 +285,7 @@ contract_file = sys.argv[2] if len(sys.argv) > 2 else ""
 project_root = os.environ.get("PROJECT_ROOT_PY") or os.environ.get("PROJECT_ROOT", ".")
 context_dir = os.path.join(project_root, ".speed", "context")
 
-product_spec = """${product_spec_content}"""
+product_spec = _ctx_value("SPEED_CTX_PRODUCT_SPEC_CONTENT")
 
 # Load tasks
 all_tasks = []
@@ -270,7 +297,7 @@ if os.path.isdir(all_tasks_dir):
 
 # Cross-cutting concerns
 cross_cutting = None
-cross_json = """${cross_cutting_json}"""
+cross_json = _ctx_value("SPEED_CTX_CROSS_CUTTING_JSON")
 if cross_json.strip():
     try:
         cross_cutting = json.loads(cross_json)
@@ -298,6 +325,8 @@ result = assemble_verifier(
 
 print(result)
 PYTHON_EOF
+    rm -f "$_ctx_product_spec_content" "$_ctx_cross_cutting_json"
+    return "$_ctx_rc"
 }
 
 
@@ -310,8 +339,13 @@ context_assemble_developer() {
 
     local _memory_dir="${STATE_DIR}/memory"
     [[ "${MP_ENABLED:-}" == "true" ]] && _memory_dir="$(mp_knowledge_dir)"
-    SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" "$branch_name" "$worktree_path" "$feature_name" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_cross_cutting_json; _ctx_cross_cutting_json=$(_ctx_value_file "$cross_cutting_json") || return 1
+    SPEED_CTX_CROSS_CUTTING_JSON="$_ctx_cross_cutting_json" SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" "$branch_name" "$worktree_path" "$feature_name" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 task_json_path = sys.argv[1]
@@ -334,7 +368,7 @@ spec_ctx = read_json(os.path.join(task_context_dir, "spec-context.json"))
 budget = read_json(os.path.join(task_context_dir, "budget.json"))
 
 cross_cutting = None
-cross_json = """${cross_cutting_json}"""
+cross_json = _ctx_value("SPEED_CTX_CROSS_CUTTING_JSON")
 if cross_json.strip():
     try:
         cross_cutting = json.loads(cross_json)
@@ -372,6 +406,8 @@ result = assemble_developer(
 
 print(result)
 PYTHON_EOF
+    rm -f "$_ctx_cross_cutting_json"
+    return "$_ctx_rc"
 }
 
 
@@ -382,8 +418,14 @@ context_assemble_reviewer() {
 
     local _memory_dir="${STATE_DIR}/memory"
     [[ "${MP_ENABLED:-}" == "true" ]] && _memory_dir="$(mp_knowledge_dir)"
-    SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_diff; _ctx_diff=$(_ctx_value_file "$diff") || return 1
+    local _ctx_cross_cutting_json; _ctx_cross_cutting_json=$(_ctx_value_file "$cross_cutting_json") || { rm -f "$_ctx_diff"; return 1; }
+    SPEED_CTX_DIFF="$_ctx_diff" SPEED_CTX_CROSS_CUTTING_JSON="$_ctx_cross_cutting_json" SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 task_json_path = sys.argv[1]
@@ -396,7 +438,7 @@ task_context_dir = os.path.join(context_dir, "tasks", task_id, "context")
 with open(task_json_path) as f:
     task = json.load(f)
 
-diff = """${diff}"""
+diff = _ctx_value("SPEED_CTX_DIFF")
 
 from lib.context.utils import read_json
 task_ctx = read_json(os.path.join(task_context_dir, "task-context.json"))
@@ -404,7 +446,7 @@ spec_ctx = read_json(os.path.join(task_context_dir, "spec-context.json"))
 csg = read_json(os.path.join(context_dir, "semantic-graph.json"))
 
 cross_cutting = None
-cross_json = """${cross_cutting_json}"""
+cross_json = _ctx_value("SPEED_CTX_CROSS_CUTTING_JSON")
 if cross_json.strip():
     try:
         cross_cutting = json.loads(cross_json)
@@ -439,6 +481,8 @@ result = assemble_reviewer(
 
 print(result)
 PYTHON_EOF
+    rm -f "$_ctx_diff" "$_ctx_cross_cutting_json"
+    return "$_ctx_rc"
 }
 
 
@@ -451,8 +495,14 @@ context_assemble_coherence() {
 
     local _memory_dir="${STATE_DIR}/memory"
     [[ "${MP_ENABLED:-}" == "true" ]] && _memory_dir="$(mp_knowledge_dir)"
-    SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$all_tasks_dir" "$contract_file" "$feature_name" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_task_diffs_json; _ctx_task_diffs_json=$(_ctx_value_file "$task_diffs_json") || return 1
+    local _ctx_product_spec_content; _ctx_product_spec_content=$(_ctx_value_file "$product_spec_content") || { rm -f "$_ctx_task_diffs_json"; return 1; }
+    SPEED_CTX_TASK_DIFFS_JSON="$_ctx_task_diffs_json" SPEED_CTX_PRODUCT_SPEC_CONTENT="$_ctx_product_spec_content" SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$all_tasks_dir" "$contract_file" "$feature_name" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 all_tasks_dir = sys.argv[1]
@@ -473,13 +523,13 @@ if os.path.isdir(all_tasks_dir):
 
 # Task diffs
 task_diffs = {}
-diffs_json = """${task_diffs_json}"""
+diffs_json = _ctx_value("SPEED_CTX_TASK_DIFFS_JSON")
 if diffs_json.strip():
     try:
         task_diffs = json.loads(diffs_json)
     except: pass
 
-product_spec = """${product_spec_content}"""
+product_spec = _ctx_value("SPEED_CTX_PRODUCT_SPEC_CONTENT")
 
 contract = None
 if contract_file and os.path.isfile(contract_file):
@@ -512,6 +562,8 @@ result = assemble_coherence(
 
 print(result)
 PYTHON_EOF
+    rm -f "$_ctx_task_diffs_json" "$_ctx_product_spec_content"
+    return "$_ctx_rc"
 }
 
 
@@ -522,8 +574,14 @@ context_assemble_debugger() {
 
     local _memory_dir="${STATE_DIR}/memory"
     [[ "${MP_ENABLED:-}" == "true" ]] && _memory_dir="$(mp_knowledge_dir)"
-    SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_agent_output; _ctx_agent_output=$(_ctx_value_file "$agent_output") || return 1
+    local _ctx_diff; _ctx_diff=$(_ctx_value_file "$diff") || { rm -f "$_ctx_agent_output"; return 1; }
+    SPEED_CTX_AGENT_OUTPUT="$_ctx_agent_output" SPEED_CTX_DIFF="$_ctx_diff" SPEED_MEMORY_DIR="$_memory_dir" $(_context_python) - "$task_json_path" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 task_json_path = sys.argv[1]
@@ -536,8 +594,8 @@ task_context_dir = os.path.join(context_dir, "tasks", task_id, "context")
 with open(task_json_path) as f:
     task = json.load(f)
 
-agent_output = """${agent_output}"""
-diff = """${diff}"""
+agent_output = _ctx_value("SPEED_CTX_AGENT_OUTPUT")
+diff = _ctx_value("SPEED_CTX_DIFF")
 
 from lib.context.utils import read_json
 budget = read_json(os.path.join(task_context_dir, "budget.json"))
@@ -570,6 +628,8 @@ result = assemble_debugger(
 
 print(result)
 PYTHON_EOF
+    rm -f "$_ctx_agent_output" "$_ctx_diff"
+    return "$_ctx_rc"
 }
 
 
@@ -616,8 +676,13 @@ context_classify_failure() {
     local escalated="${3:-false}"
     local timed_out="${4:-false}"
 
-    $(_context_python) - "$task_json_path" "$escalated" "$timed_out" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_agent_output; _ctx_agent_output=$(_ctx_value_file "$agent_output") || return 1
+    SPEED_CTX_AGENT_OUTPUT="$_ctx_agent_output" $(_context_python) - "$task_json_path" "$escalated" "$timed_out" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 task_json_path = sys.argv[1]
@@ -632,7 +697,7 @@ task_context_dir = os.path.join(context_dir, "tasks", task_id, "context")
 with open(task_json_path) as f:
     task = json.load(f)
 
-agent_output = """${agent_output}"""
+agent_output = _ctx_value("SPEED_CTX_AGENT_OUTPUT")
 
 from lib.context.utils import read_json
 budget = read_json(os.path.join(task_context_dir, "budget.json"))
@@ -652,6 +717,8 @@ result = classify_failure(
 
 print(json.dumps(result))
 PYTHON_EOF
+    rm -f "$_ctx_agent_output"
+    return "$_ctx_rc"
 }
 
 
@@ -659,13 +726,18 @@ context_spec_traceability() {
     local spec_content="$1"
     local all_tasks_dir="$2"
 
-    $(_context_python) - "$all_tasks_dir" <<PYTHON_EOF
+    local _ctx_rc=0
+    local _ctx_spec_content; _ctx_spec_content=$(_ctx_value_file "$spec_content") || return 1
+    SPEED_CTX_SPEC_CONTENT="$_ctx_spec_content" $(_context_python) - "$all_tasks_dir" <<PYTHON_EOF || _ctx_rc=$?
 import sys, os, json
+def _ctx_value(name):
+    with open(os.environ[name], encoding="utf-8", errors="replace", newline="") as f:
+        return f.read()
 sys.path.insert(0, os.environ.get("SPEED_DIR_PY") or os.environ.get("SPEED_DIR", "."))
 
 all_tasks_dir = sys.argv[1]
 
-spec_content = """${spec_content}"""
+spec_content = _ctx_value("SPEED_CTX_SPEC_CONTENT")
 
 # Load tasks
 all_tasks = []
@@ -685,6 +757,8 @@ if formatted:
 else:
     print("## Spec Coverage\n\nAll requirements covered by the task plan.\n")
 PYTHON_EOF
+    rm -f "$_ctx_spec_content"
+    return "$_ctx_rc"
 }
 
 # ── Related Spec Compression ─────────────────────────────────
