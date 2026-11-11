@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for lib/eval_execution.py gate discovery and selector scoping.
 
-Two defects are covered here.
+Two defects and one timeout edge case are covered here.
 
 1. Quality-gate discovery read past the end of the ``## Quality Gates`` section.
    Only a following H2 terminated it, so an H1 appendix (or a fenced shell
@@ -18,11 +18,15 @@ Sentinels here are deliberately harmless: an ``echo PWNED`` gate that must never
 be returned, and a marker file written by a test that must never be reached by a
 scoped run.
 
+3. A timed-out runner used to become "unverifiable" and lose its partial log,
+   even though the runner had definitively failed to complete.
+
 Runs both as ``python3 tests/test_eval_execution_regressions.py`` and under
 ``python3 -m pytest``.
 """
 
 import contextlib
+import json
 import os
 import shlex
 import subprocess
@@ -207,6 +211,21 @@ def test_simple_command_still_receives_appended_selectors():
         assert outcome["status"] == "pass", outcome
         assert not (root / UNSCOPED_MARKER).exists(), "the run was not scoped"
         assert len(outcome["tests"]) == 1, outcome["tests"]
+
+
+def test_timed_out_runner_fails_and_keeps_partial_output():
+    with pytest_project() as root:
+        command = (shlex.quote(sys.executable)
+                   + " -c 'import time; print(\"runner started\", flush=True); time.sleep(10)'")
+        outcome = run_command(command, [SCOPED_SELECTOR], root, root / "evidence", timeout=0.2)
+
+        assert outcome["status"] == "fail", outcome
+        assert outcome["timed_out"] is True
+        assert "timed out after 0.2 seconds" in outcome["evidence"]
+        log = Path(outcome["artifact_dir"]) / "output.log"
+        assert "runner started" in log.read_text()
+        stored = json.loads((Path(outcome["artifact_dir"]) / "result.json").read_text())
+        assert stored["status"] == "fail" and stored["timed_out"] is True
 
 
 def test_explicit_placeholder_scopes_a_compound_command():

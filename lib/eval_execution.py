@@ -407,11 +407,23 @@ def run_command(base: str, selectors: list[str], root: Path, evidence_dir: Path,
     elif (cwd / "node_modules/.bin").is_dir():
         env["PATH"] = str(cwd / "node_modules/.bin") + os.pathsep + env.get("PATH", "")
     status, detail, tests = "unverifiable", "", []
+    timed_out = False
     with (run_dir / "output.log").open("w") as log:
         process = subprocess.Popen(["bash", "-c", prefix + command], cwd=root, env=env,
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             code = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            try:
+                _kill_group(process, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                _kill_group(process, getattr(signal, "SIGKILL", signal.SIGTERM))
+                process.wait()
         except BaseException:
             try:
                 _kill_group(process, signal.SIGTERM)
@@ -423,6 +435,16 @@ def run_command(base: str, selectors: list[str], root: Path, evidence_dir: Path,
                 _kill_group(process, getattr(signal, "SIGKILL", signal.SIGTERM))
                 process.wait()
             raise
+    if timed_out:
+        detail = (f"Command timed out after {timeout} seconds; partial output: "
+                  f"{run_dir / 'output.log'}")
+        result = {"status": "fail",
+                  "evidence": detail + f" (evidence: {run_dir / 'result.json'})",
+                  "command": command, "tests": [], "executed_at": utc_now(),
+                  "exit_code": process.returncode, "timed_out": True,
+                  "artifact_dir": str(run_dir)}
+        (run_dir / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        return result
     try:
         tests = _tests_from_report(json_path, xml_path, kind)
         selected = tests
