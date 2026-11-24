@@ -22,6 +22,10 @@ setup() {
     cp -r "${SCRIPT_DIR}/../lib/". "${TEST_DIR}/speed/lib/"
     cp -r "${SCRIPT_DIR}/../providers/". "${TEST_DIR}/speed/providers/"
     cp "${SPEED_SCRIPT}" "${TEST_DIR}/speed/speed"
+    # The startup dependency check needs ast-grep's config next to the script.
+    cp "${SCRIPT_DIR}/../sgconfig.yml" "${TEST_DIR}/speed/sgconfig.yml"
+    mkdir -p "${TEST_DIR}/speed/agents"
+    cp -r "${SCRIPT_DIR}/../agents/." "${TEST_DIR}/speed/agents/"
     chmod +x "${TEST_DIR}/speed/speed"
 }
 

@@ -132,7 +132,8 @@ _defect_revert_out_of_scope() {
 
 # ── create_defect_branch ─────────────────────────────────────────
 # Create git branch speed/defect-<name> from current HEAD.
-# Exits with error if branch already exists.
+# If the branch already exists (an earlier run stopped part-way), check it
+# out so the rerun resumes there.
 # Updates state.json branch field via set_defect_branch.
 # Args: name
 

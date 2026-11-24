@@ -490,6 +490,19 @@ test_banner_warn_not_block_message() {
     assert_output_contains "$output" "Gate not blocking"
 }
 
+test_banner_no_findings_says_so() {
+    cat > "${TEST_DIR}/security-audit.json" <<'JSON'
+{"summary": {"total": 0, "by_severity": {}}, "findings": []}
+JSON
+    local output
+    output=$(security_print_banner "${TEST_DIR}/security-audit.json" 2>&1)
+    assert_output_contains "$output" "No security issues found"
+    if [[ "$output" == *"Security issues found"* ]]; then
+        echo "  FAIL: a clean audit still says security issues were found"
+        return 1
+    fi
+}
+
 # ── Run all tests ──────────────────────────────────────────────────────────────
 
 echo ""
@@ -532,6 +545,7 @@ run_test test_sca_missing_file_writes_empty_array
 run_test test_banner_severity_breakdown
 run_test test_banner_missing_file_graceful
 run_test test_banner_warn_not_block_message
+run_test test_banner_no_findings_says_so
 
 echo ""
 echo "──────────────────────────────────────"

@@ -106,3 +106,8 @@
 {"category": "correctness", "text": "visual state diverges from accessibility attribute value"}
 {"category": "correctness", "text": "prop value not clamped or validated before rendering"}
 {"category": "maintainability", "text": "component repeats information already displayed by parent"}
+{"category": "performance", "text": "O(n^2) complexity will be a bottleneck on large inputs"}
+{"category": "performance", "text": "linear search inside a loop; use a set or dict for constant-time lookups"}
+{"category": "performance", "text": "N+1 queries: one database call per item instead of a single batched query"}
+{"category": "performance", "text": "recomputes the same expensive value on every call instead of caching it"}
+{"category": "performance", "text": "slow for large inputs; reduce the time complexity"}

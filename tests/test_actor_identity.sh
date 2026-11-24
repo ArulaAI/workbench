@@ -681,7 +681,7 @@ export SPEED_SERVE_PORT="$http_port"
 export SPEED_SHARED_DIR="${STATE_DIR}/shared"
 export SPEED_ROSTER_DIR="${STATE_DIR}/shared/roster"
 
-python3 -c "
+"${SPEED_PYTHON:-python3}" -c "
 import sys, os
 sys.path.insert(0, '$SCRIPT_DIR')
 import lib.serve.server as srv

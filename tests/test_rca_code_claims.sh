@@ -269,8 +269,10 @@ test_run_get_ready_tasks_pending_only() {
 }
 
 test_run_timeout_first_escalation() {
-    assert_file_contains "$RUN" 'opus' \
-        "timeout escalation to opus should exist"
+    # The first timeout on the support tier retries on the planning tier
+    # (MODEL_PLANNING, opus by default), not a hard-coded model name.
+    assert_file_contains "$RUN" 'escalating to \$\{MODEL_PLANNING\}' \
+        "timeout escalation to the planning model should exist"
 }
 
 test_run_supervisor_invocation() {
@@ -298,12 +300,16 @@ test_fix_change1_blocked_handler() {
         "blocked audit should call task_set_blocked"
 }
 
-test_fix_change1_fail_clears_gate_results() {
-    # Change 1: branch_audit "fail" → clear stale gate_results
-    assert_file_contains "$RUN" 'audit_result.*==.*"fail"' \
-        "run.sh should handle branch_audit 'fail' result"
-    assert_file_contains "$RUN" 'del\(\.gate_results\)' \
-        "fail path should clear gate_results"
+test_fix_change1_fail_keeps_gate_results() {
+    # Change 1, revised: on branch_audit "fail" the earlier gate_results are
+    # kept so the retried agent reads why its prior work failed; gates_run
+    # replaces them after the agent finishes.
+    assert_file_contains "$RUN" '"fail" → prior work exists but failed gates' \
+        "run.sh should document the branch_audit 'fail' path"
+    assert_file_contains "$RUN" 'Keep gate_results so the agent reads failure context' \
+        "fail path should keep gate_results for the retry"
+    assert_file_not_contains "$RUN" 'del\(\.gate_results\)' \
+        "nothing in run.sh clears gate_results before the retry"
 }
 
 test_fix_change4_failure_context_built() {
@@ -538,7 +544,7 @@ echo ""
 echo "run.sh — fixes applied"
 run_test test_fix_change1_audit_before_refresh
 run_test test_fix_change1_blocked_handler
-run_test test_fix_change1_fail_clears_gate_results
+run_test test_fix_change1_fail_keeps_gate_results
 run_test test_fix_change4_failure_context_built
 run_test test_fix_change4_failure_context_injected
 run_test test_fix_change5_circuit_breaker

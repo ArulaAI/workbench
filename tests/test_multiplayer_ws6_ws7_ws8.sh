@@ -247,7 +247,7 @@ SPEED_LOCAL_DIR="$LOCAL_DIR" \
 SPEED_EVENTS_DIR="$EVENTS_DIR" \
 SPEED_ROSTER_DIR="$ROSTER_DIR" \
 SPEED_PROJECT_ROOT="$PROJECT_ROOT" \
-    python3 "$SCRIPT_DIR/lib/serve/server.py" &
+    "${SPEED_PYTHON:-python3}" "$SCRIPT_DIR/lib/serve/server.py" &
 SERVER_PID=$!
 sleep 1
 

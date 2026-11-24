@@ -331,7 +331,11 @@ security_print_banner() {
         echo ""
     fi
 
-    echo -e "${COLOR_WARN}Security issues found — review before merging. Gate not blocking.${RESET}"
+    if [[ "${total:-0}" -gt 0 ]]; then
+        echo -e "${COLOR_WARN}Security issues found — review before merging. Gate not blocking.${RESET}"
+    else
+        echo -e "${COLOR_SUCCESS}No security issues found.${RESET}"
+    fi
     echo ""
 }
 

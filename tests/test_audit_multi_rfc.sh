@@ -27,6 +27,11 @@ setup() {
     cp -r "${SCRIPT_DIR}/../providers/." "${TEST_DIR}/speed/providers/"
     cp -r "${SCRIPT_DIR}/../agents/." "${TEST_DIR}/speed/agents/"
     cp "${SPEED_SCRIPT}" "${TEST_DIR}/speed/speed"
+    # The startup dependency check needs ast-grep's config next to the script.
+    cp "${SCRIPT_DIR}/../sgconfig.yml" "${TEST_DIR}/speed/sgconfig.yml"
+    # A provider binary that exists, so startup passes, but fails when an agent runs.
+    printf '#!/bin/sh\nexit 1\n' > "${TEST_DIR}/no-agent"
+    chmod +x "${TEST_DIR}/no-agent"
     chmod +x "${TEST_DIR}/speed/speed"
 
     # Initialize minimal git repo
@@ -88,7 +93,7 @@ assert_output_contains() {
 }
 
 run_speed_capture() {
-    SPEED_PROJECT_ROOT="$TEST_DIR" CLAUDE_BIN=/nonexistent "${TEST_DIR}/speed/speed" "$@" 2>&1
+    SPEED_PROJECT_ROOT="$TEST_DIR" CLAUDE_BIN="${TEST_DIR}/no-agent" "${TEST_DIR}/speed/speed" "$@" 2>&1
 }
 
 # ══════════════════════════════════════════════════════════════════

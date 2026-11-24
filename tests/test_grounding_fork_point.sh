@@ -181,6 +181,10 @@ test_scope_check_still_catches_real_undeclared_files() {
     _diverge_base_branch_from_main "round-0"
     _create_task_branch_from_current "1" "task/1-work" "src/feature.ts" "src/extra-1.ts" "src/extra-2.ts" "src/extra-3.ts"
     git -C "$PROJECT_ROOT" checkout round-0 --quiet
+    # The helper declares every file it writes; declare only the first, as the task did.
+    local declared
+    declared=$(jq '.files_touched = ["src/feature.ts"]' "${TASKS_DIR}/1.json")
+    printf '%s\n' "$declared" > "${TASKS_DIR}/1.json"
 
     # files_touched only declared src/feature.ts; the other three are real
     # undeclared scope creep by the agent and must still be caught.

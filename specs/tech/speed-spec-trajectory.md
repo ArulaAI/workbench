@@ -431,14 +431,15 @@ def _read_feature_records(features_dir: Path) -> list[FeatureRecord]:
     return records
 
 
-def _load_json(path: Path) -> dict | list | None:
-    """Load a JSON file, return None if missing or malformed."""
+def _load_json(path: Path) -> dict | None:
+    """Load a JSON object, return None if missing, malformed or not an object."""
     if not path.exists():
         return None
     try:
-        return json.loads(path.read_text())
+        data = json.loads(path.read_text())
     except (json.JSONDecodeError, OSError):
         return None
+    return data if isinstance(data, dict) else None
 
 
 def _load_review_logs(logs_dir: Path) -> list[dict]:
@@ -485,8 +486,9 @@ def _compute_volatility(
     # Group files into areas
     # Priority: CSG cluster (if available) → parent directory
     area_files: dict[str, set[str]] = defaultdict(set)
+    file_cluster_index = _build_file_cluster_index(csg)
     for filepath in file_features:
-        area = _file_to_area(filepath, csg)
+        area = _file_to_area(filepath, file_cluster_index)
         area_files[area].add(filepath)
 
     # Determine the recent window (last N features by completed_at)
@@ -552,13 +554,18 @@ def _compute_volatility(
     return active_areas, mature_areas, moderate_areas
 
 
-def _file_to_area(filepath: str, csg: dict | None) -> str:
-    """Map a file to its area. Use CSG cluster if available, else parent dir."""
-    if csg:
-        for cluster in csg.get("clusters", []):
-            if filepath in cluster.get("files", []):
-                return cluster.get("id", os.path.dirname(filepath))
-    return os.path.dirname(filepath) or "."
+def _build_file_cluster_index(csg: dict | None) -> dict[str, str]:
+    """Map each file to its CSG cluster id once, so lookups are O(1)."""
+    index: dict[str, str] = {}
+    for cluster in (csg or {}).get("clusters", []):
+        for path in cluster.get("files", []):
+            index.setdefault(path, cluster.get("id", os.path.dirname(path)))
+    return index
+
+
+def _file_to_area(filepath: str, file_cluster_index: dict[str, str]) -> str:
+    """Map a file to its area. Use its CSG cluster if indexed, else parent dir."""
+    return file_cluster_index.get(filepath) or os.path.dirname(filepath) or "."
 ```
 
 Area classification within the recent window:
@@ -647,8 +654,9 @@ def _compute_fingerprint(feature: FeatureRecord, csg: dict | None) -> _Fingerpri
             clusters.add(overlap.get("cluster", ""))
     elif csg:
         cluster_source = "csg"
+        file_cluster_index = _build_file_cluster_index(csg)
         for f in all_files:
-            clusters.add(_file_to_area(f, csg))
+            clusters.add(_file_to_area(f, file_cluster_index))
     else:
         for f in all_files:
             clusters.add(os.path.dirname(f) or ".")
@@ -744,6 +752,8 @@ def _build_shape(
         typical_tasks=[prefix for prefix, _ in all_dir_prefixes.most_common(5)],
         clusters_touched=sorted(all_clusters),
         retry_hotspots=hotspots,
+        total_files=(min(file_counts), max(file_counts),
+                     sorted(file_counts)[len(file_counts) // 2]),
     )
 
 
@@ -991,19 +1001,30 @@ def _load_all_observations(observations_dir: Path) -> dict[str, list[dict]]:
     """
     by_type: dict[str, list[dict]] = defaultdict(list)
     if not observations_dir.is_dir():
-        return by_type
+        return {}
+    unknown: set[str] = set()
     for jsonl_file in sorted(observations_dir.glob("*.jsonl")):
-        for line in jsonl_file.read_text().splitlines():
-            if not line.strip():
-                continue
-            try:
-                obs = json.loads(line)
-                obs_type = obs.get("observation_type", "")
-                if obs_type:
-                    by_type[obs_type].append(obs)
-            except json.JSONDecodeError:
-                continue
-    return by_type
+        with open(jsonl_file) as fh:  # line by line: files can be large
+            for line in fh:
+                if not line.strip():
+                    continue
+                try:
+                    obs = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                obs_type = obs.get("observation_type", "") if isinstance(obs, dict) else ""
+                if not obs_type:
+                    continue
+                if obs_type not in _KNOWN_OBS_TYPES:
+                    unknown.add(obs_type)
+                by_type[obs_type].append(obs)
+    if unknown:
+        log_warning(f"Unrecognized observation types (kept, not analysed): {', '.join(sorted(unknown))}")
+    return dict(by_type)
+
+
+# The observation types the trajectory steps read.
+_KNOWN_OBS_TYPES = frozenset({"coherence_issue", "decomposition_miss", "verify_finding"})
 
 
 def _top_unique(items: list[str], n: int) -> list[str]:
@@ -1669,7 +1690,11 @@ def _truncate_to_budget(md: str, budget: int) -> str:
         return md
     # Cut at char level (~3 chars/token)
     max_chars = budget * 3
-    truncated = md[:max_chars].rsplit("\n", 1)[0]  # cut at line boundary
+    head = md[:max_chars]
+    if "\n" in head:
+        truncated = head.rsplit("\n", 1)[0]  # cut at line boundary
+    else:
+        truncated = head.rsplit(" ", 1)[0]  # single line: cut at a word boundary
     return truncated + "\n..."
 ```
 
@@ -1976,6 +2001,16 @@ class TrajectoryResult:
     features_analyzed: int
     features_hash: str
     window: int                         # the window parameter used for this run
+
+    @classmethod
+    def empty(cls) -> "TrajectoryResult":
+        """A result for a project with too few completed features to analyse."""
+        return cls(
+            active_areas=[], mature_areas=[], feature_shapes=[],
+            decomposition_precedents=[], spec_quality=[], risk_accumulation=[],
+            dependency_exposure=[], regression_zones=[], spec_gaps=[],
+            features_analyzed=0, features_hash="", window=0,
+        )
 
     def summary(self) -> str:
         """Format summary for CLI output."""

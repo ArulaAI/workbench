@@ -176,17 +176,19 @@ test_create_defect_branch_updates_state() {
     assert_eq "speed/defect-my-bug" "$branch_val" "branch in state.json"
 }
 
-test_create_defect_branch_fails_if_exists() {
+test_create_defect_branch_reuses_existing_branch() {
     setup_defect "my-bug"
 
-    # Create the branch manually first
+    # A defect run that stopped part-way left its branch behind; start elsewhere.
     git -C "$TEST_DIR" checkout -b "speed/defect-my-bug" -q
+    git -C "$TEST_DIR" checkout - -q
 
     local output rc=0
     output=$(create_defect_branch "my-bug" 2>&1) || rc=$?
 
-    assert_exit_code "1" "$rc" "should fail when branch exists"
-    assert_output_contains "$output" "already exists"
+    assert_exit_code "0" "$rc" "a rerun resumes on the existing defect branch"
+    assert_output_contains "$output" "Checked out existing defect branch"
+    assert_eq "speed/defect-my-bug" "$(git -C "$TEST_DIR" rev-parse --abbrev-ref HEAD)" "now on the defect branch"
 }
 
 # ── Tests: check_grounding_gates ─────────────────────────────────
@@ -383,7 +385,7 @@ echo "$(printf '─%.0s' {1..40})"
 
 run_test test_create_defect_branch_creates_branch
 run_test test_create_defect_branch_updates_state
-run_test test_create_defect_branch_fails_if_exists
+run_test test_create_defect_branch_reuses_existing_branch
 run_test test_check_grounding_gates_empty_diff
 run_test test_check_grounding_gates_out_of_scope
 run_test test_check_grounding_gates_in_scope_passes
