@@ -64,7 +64,7 @@ _defect_revert_out_of_scope() {
     fi
 
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
 
     # Collect ALL changed files: committed + uncommitted + staged + untracked
     local committed_files uncommitted_files staged_files untracked_files
@@ -145,6 +145,15 @@ create_defect_branch() {
         _git checkout "$branch" >/dev/null 2>&1
         log_step "Checked out existing defect branch: ${branch}"
     else
+        # Record the branch this defect starts from: its changes are compared
+        # with it and its fix is merged back into it.
+        local base defect_dir
+        base=$(git_current_branch 2>/dev/null || true)
+        defect_dir=$(get_defect_dir "$name")
+        if [[ -n "$base" && "$base" != "HEAD" ]]; then
+            mkdir -p "$defect_dir"
+            printf '%s\n' "$base" > "${defect_dir}/base_branch"
+        fi
         _git checkout -b "$branch" >/dev/null 2>&1
         log_step "Created defect branch: ${branch}"
     fi
@@ -563,7 +572,7 @@ check_grounding_gates() {
 
     # Collect all changed files: committed + uncommitted + staged + untracked
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
 
     local committed_files uncommitted_files staged_files untracked_files
     committed_files=$(_git diff "${main_branch}...${branch}" --name-only 2>/dev/null)

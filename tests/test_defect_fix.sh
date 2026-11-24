@@ -191,6 +191,57 @@ test_create_defect_branch_reuses_existing_branch() {
     assert_eq "speed/defect-my-bug" "$(git -C "$TEST_DIR" rev-parse --abbrev-ref HEAD)" "now on the defect branch"
 }
 
+# ── Tests: base branch (a repository with no main branch) ────────
+
+_rename_start_branch() {
+    # A course or feature branch checked out on its own, as in a fresh clone of one branch.
+    git -C "$TEST_DIR" branch -M "$1"
+}
+
+test_create_defect_branch_records_base_branch() {
+    _rename_start_branch "course-work"
+    setup_defect "my-bug"
+
+    create_defect_branch "my-bug" >/dev/null 2>&1
+
+    assert_eq "course-work" "$(cat "$(get_defect_dir "my-bug")/base_branch")" "the branch the defect started from is recorded"
+    assert_eq "course-work" "$(defect_base_branch "my-bug")" "defect_base_branch reads it back"
+}
+
+test_grounding_compares_with_recorded_base_without_main() {
+    _rename_start_branch "course-work"
+    setup_defect "my-bug"
+    # History on the base branch before the defect starts is not the defect's change.
+    echo "base" > "${TEST_DIR}/unrelated.txt"
+    git -C "$TEST_DIR" add -A >/dev/null 2>&1
+    git -C "$TEST_DIR" commit -m "base branch work" -q
+
+    create_defect_branch "my-bug" >/dev/null 2>&1
+    mkdir -p "${TEST_DIR}/lib"
+    echo "# fix" > "${TEST_DIR}/lib/widget.sh"
+    git -C "$TEST_DIR" add -A >/dev/null 2>&1
+    git -C "$TEST_DIR" commit -m "fix widget" -q
+
+    local rc=0 output
+    output=$(_defect_revert_out_of_scope "my-bug" 2>&1) || rc=$?
+    assert_exit_code "0" "$rc" "the scope check runs without a main branch: ${output}"
+    rc=0
+    output=$(check_grounding_gates "my-bug" 2>&1) || rc=$?
+    assert_exit_code "0" "$rc" "only the defect's own in-scope change is checked: ${output}"
+}
+
+test_missing_base_branch_is_reported() {
+    _rename_start_branch "course-work"
+    setup_defect "my-bug"
+    create_defect_branch "my-bug" >/dev/null 2>&1
+    git -C "$TEST_DIR" branch -D course-work -q
+
+    local rc=0 output
+    output=$(check_grounding_gates "my-bug" 2>&1) || rc=$?
+    assert_exit_code "1" "$rc" "a missing base branch fails the check"
+    assert_output_contains "$output" "base branch"
+}
+
 # ── Tests: check_grounding_gates ─────────────────────────────────
 
 test_check_grounding_gates_empty_diff() {
@@ -386,6 +437,9 @@ echo "$(printf '─%.0s' {1..40})"
 run_test test_create_defect_branch_creates_branch
 run_test test_create_defect_branch_updates_state
 run_test test_create_defect_branch_reuses_existing_branch
+run_test test_create_defect_branch_records_base_branch
+run_test test_grounding_compares_with_recorded_base_without_main
+run_test test_missing_base_branch_is_reported
 run_test test_check_grounding_gates_empty_diff
 run_test test_check_grounding_gates_out_of_scope
 run_test test_check_grounding_gates_in_scope_passes

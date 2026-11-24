@@ -48,7 +48,7 @@ review_defect_fix() {
 
     # Generate diff of defect branch against main
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
     local diff
     diff=$(git_diff_branch "$branch" "$main_branch" 2>/dev/null || echo "")
 
@@ -231,7 +231,7 @@ check_guardian_threshold() {
     fi
 
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
 
     # Count lines changed (additions + deletions)
     local lines_changed
@@ -281,7 +281,7 @@ run_defect_guardian() {
     branch=$(echo "$state_json" | jq -r '.branch // empty')
 
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
 
     local diff
     diff=$(git_diff_branch "$branch" "$main_branch" 2>/dev/null || echo "")
@@ -438,7 +438,7 @@ integrate_defect() {
 
     # Merge defect branch into main
     local main_branch
-    main_branch=$(git_main_branch)
+    main_branch=$(defect_require_base_branch "$name") || return 1
 
     if ! git_safe_merge "$branch" "$main_branch"; then
         log_error "Merge conflict integrating defect '${name}'"

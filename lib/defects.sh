@@ -648,6 +648,47 @@ get_defect_branch() {
     echo "speed/defect-${name}"
 }
 
+# ── defect_base_branch ───────────────────────────────────────────
+# Print the branch a defect branch was cut from: what its changes are
+# compared with and where its fix is merged. MAIN_BRANCH wins when set;
+# otherwise the branch recorded when the defect branch was created; for a
+# defect started before that was recorded, the repository's main branch.
+# Args: name
+
+defect_base_branch() {
+    local name="$1"
+    if [[ -n "${MAIN_BRANCH:-}" ]]; then
+        echo "$MAIN_BRANCH"
+        return
+    fi
+    local file recorded
+    file="$(get_defect_dir "$name")/base_branch"
+    if [[ -f "$file" ]]; then
+        recorded=$(tr -d '[:space:]' < "$file")
+        if [[ -n "$recorded" ]] && _git rev-parse --verify --quiet "refs/heads/${recorded}" >/dev/null; then
+            echo "$recorded"
+            return
+        fi
+    fi
+    git_main_branch
+}
+
+# ── defect_require_base_branch ───────────────────────────────────
+# Print the defect's base branch, or explain and fail when it does not
+# exist, so a missing branch never ends a defect run without a message.
+# Args: name
+
+defect_require_base_branch() {
+    local name="$1" base
+    base=$(defect_base_branch "$name")
+    if ! _git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+        log_error "Defect '${name}': base branch '${base}' does not exist"
+        log_info "Set MAIN_BRANCH to the branch speed/defect-${name} was created from, then rerun"
+        return 1
+    fi
+    echo "$base"
+}
+
 # ── init_defect_dir ──────────────────────────────────────────────
 # Create .speed/defects/<name>/ with logs/ subdirectory.
 # Copies source spec to report.md if source_spec is provided or found
