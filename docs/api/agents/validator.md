@@ -134,7 +134,7 @@ The tech spec for `team-management` defines a `teams` table with columns `id`, `
 ### What the user would see
 
 ```
-✗ Validation FAILED — 2 critical gap(s)
+✗ 2 critical gap(s) found — resolve them before running 'speed plan'
 
   ✗ missing_relationship: "Users belong to teams" (user-profiles PRD)
     Expected in: specs/tech/team-management.md
