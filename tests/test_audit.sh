@@ -2,7 +2,7 @@
 # test_audit.sh — Integration tests for `speed audit` and --skip-audit flag
 #
 # Tests argument validation, spec type detection, and error handling.
-# Does NOT test AI agent output (requires live Claude connection).
+# Agent replies come from a fake claude CLI; no live Claude connection is used.
 #
 # Usage: bash speed/tests/test_audit.sh
 # Exit: 0 if all tests pass, 1 if any fail
@@ -189,6 +189,82 @@ test_plan_accepts_skip_audit() {
     assert_output_not_contains "$output" "Unknown option"
 }
 
+# ── Tests: unreadable audit replies ──────────────────────────────
+
+# A fake claude CLI that answers with the reply named by FAKE_REPLIES, one
+# word per call: "broken" (JSON missing a brace), "noverdict" (valid JSON with
+# no status) or "good" (a warn report). Each call's prompt is saved.
+make_fake_audit_agent() {
+    cat > "${TEST_DIR}/fake-claude" <<'SH'
+#!/bin/sh
+n=$(cat "$FAKE_DIR/calls" 2>/dev/null || echo 0)
+n=$((n + 1))
+echo "$n" > "$FAKE_DIR/calls"
+cat > "$FAKE_DIR/prompt-$n"
+kind=$(echo "$FAKE_REPLIES" | cut -d' ' -f"$n")
+case "$kind" in
+    broken)    body='{"status": "warn", "issues": [{"level": 2, "message": "x"' ;;
+    noverdict) body='{"issues": []}' ;;
+    *)         body='{"status": "warn", "spec_type": "design", "issues": [{"level": 2, "severity": "warning", "section": "States", "message": "A state is missing"}]}' ;;
+esac
+jq -cn --arg r "$body" '{type: "result", subtype: "success", is_error: false, result: $r, num_turns: 1}'
+SH
+    chmod +x "${TEST_DIR}/fake-claude"
+    echo "# My Feature Design" > "${TEST_DIR}/specs/design/my-feature.md"
+}
+
+run_audit_with_fake_agent() {
+    SPEED_PROJECT_ROOT="$TEST_DIR" CLAUDE_BIN="${TEST_DIR}/fake-claude" \
+        FAKE_DIR="$TEST_DIR" FAKE_REPLIES="$1" \
+        "${TEST_DIR}/speed/speed" audit specs/design/my-feature.md 2>&1
+}
+
+fake_agent_calls() {
+    cat "${TEST_DIR}/calls" 2>/dev/null || echo 0
+}
+
+test_audit_retries_once_when_reply_is_not_valid_json() {
+    make_fake_audit_agent
+    local output rc=0
+    output=$(run_audit_with_fake_agent "broken good") || rc=$?
+    assert_exit_code 0 "$rc" "a readable second reply" || return 1
+    assert_output_contains "$output" "asking the Audit agent again" || return 1
+    assert_output_contains "$output" "Audit: WARN" || return 1
+    [[ "$(fake_agent_calls)" == "2" ]] || { echo "    ASSERT: expected 2 agent calls, got $(fake_agent_calls)" >&2; return 1; }
+    grep -q 'whose "status" is pass, warn or fail' "${TEST_DIR}/prompt-2" \
+        || { echo "    ASSERT: the second prompt does not ask for a verdict" >&2; return 1; }
+    ls "${TEST_DIR}"/.speed/logs/audit-*.attempt1.json >/dev/null 2>&1 \
+        || { echo "    ASSERT: the first reply was not kept" >&2; return 1; }
+}
+
+test_audit_stops_after_two_unreadable_replies() {
+    make_fake_audit_agent
+    local output rc=0
+    output=$(run_audit_with_fake_agent "broken broken") || rc=$?
+    assert_exit_code 1 "$rc" "two unreadable replies" || return 1
+    assert_output_contains "$output" "asking the Audit agent again" || return 1
+    assert_output_contains "$output" "Raw output saved" || return 1
+    [[ "$(fake_agent_calls)" == "2" ]] || { echo "    ASSERT: expected 2 agent calls, got $(fake_agent_calls)" >&2; return 1; }
+}
+
+test_audit_asks_once_when_first_reply_is_readable() {
+    make_fake_audit_agent
+    local output rc=0
+    output=$(run_audit_with_fake_agent "good") || rc=$?
+    assert_exit_code 0 "$rc" "a readable reply" || return 1
+    assert_output_not_contains "$output" "asking the Audit agent again" || return 1
+    [[ "$(fake_agent_calls)" == "1" ]] || { echo "    ASSERT: expected 1 agent call, got $(fake_agent_calls)" >&2; return 1; }
+}
+
+test_audit_retries_then_reports_a_reply_with_no_verdict() {
+    make_fake_audit_agent
+    local output rc=0
+    output=$(run_audit_with_fake_agent "noverdict noverdict") || rc=$?
+    assert_exit_code 1 "$rc" "no verdict twice" || return 1
+    assert_output_contains "$output" "no pass, warn or fail verdict" || return 1
+    [[ "$(fake_agent_calls)" == "2" ]] || { echo "    ASSERT: expected 2 agent calls, got $(fake_agent_calls)" >&2; return 1; }
+}
+
 test_plan_help_shows_skip_audit() {
     local output rc=0
     output=$(run_speed_capture help) || rc=$?
@@ -211,6 +287,10 @@ run_test test_audit_missing_template
 run_test test_audit_relative_path
 run_test test_plan_accepts_skip_audit
 run_test test_plan_help_shows_skip_audit
+run_test test_audit_retries_once_when_reply_is_not_valid_json
+run_test test_audit_stops_after_two_unreadable_replies
+run_test test_audit_asks_once_when_first_reply_is_readable
+run_test test_audit_retries_then_reports_a_reply_with_no_verdict
 
 echo ""
 echo "────────────────────────────────────────────────────────────"

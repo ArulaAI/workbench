@@ -248,41 +248,64 @@ cmd_audit() {
     # ── Agent invocation ───────────────────────────────────────
     # Uses provider_run (not provider_run_json) — the audit agent definition
     # specifies its own JSON output format, no external schema needed.
-    local raw_audit_output
-    if ! raw_audit_output=$(provider_run \
-        "${AGENTS_DIR}/audit.md" \
-        "$audit_message" \
-        "$MODEL_SUPPORT" \
-        "$AGENT_TOOLS_READONLY" \
-        "Audit"); then
-        log_error "Audit agent failed — check agent CLI connection"
-        exit 1
-    fi
+    # A model can still return a report that is not valid JSON (a missing
+    # brace) or has no verdict. Ask once more before giving up, so one bad
+    # reply does not stop speed plan's audit gate.
+    local raw_audit_output audit_output log_file timestamp verdict
+    local attempt=1 max_attempts=2 retry_note=""
+    while true; do
+        if ! raw_audit_output=$(provider_run \
+            "${AGENTS_DIR}/audit.md" \
+            "${audit_message}${retry_note}" \
+            "$MODEL_SUPPORT" \
+            "$AGENT_TOOLS_READONLY" \
+            "Audit"); then
+            log_error "Audit agent failed — check agent CLI connection"
+            exit 1
+        fi
 
-    if [[ -z "$raw_audit_output" ]]; then
-        log_error "Audit agent returned empty output"
-        exit 1
-    fi
+        if [[ -z "$raw_audit_output" ]]; then
+            log_error "Audit agent returned empty output"
+            exit 1
+        fi
 
-    # Save raw output
-    local timestamp
-    timestamp=$(date +%s)
-    local log_file="${AUDIT_OUTPUT_FILE:-${LOGS_DIR}/audit-${timestamp}.json}"
-    echo "$raw_audit_output" > "$log_file"
-    _prune_logs "audit-" ".json"
+        # Save raw output
+        timestamp=$(date +%s)
+        log_file="${AUDIT_OUTPUT_FILE:-${LOGS_DIR}/audit-${timestamp}.json}"
+        echo "$raw_audit_output" > "$log_file"
+        _prune_logs "audit-" ".json"
 
-    # ── Response parsing ───────────────────────────────────────
-    local audit_output
-    audit_output=$(parse_agent_json "$raw_audit_output") || {
-        log_error "Could not extract valid JSON from audit output. The agent said: $(agent_output_first_line "$raw_audit_output")"
-        log_error "Raw output saved to ${log_file}"
-        exit 1
-    }
+        # ── Response parsing ───────────────────────────────────
+        audit_output=$(parse_agent_json "$raw_audit_output" 2>/dev/null) || audit_output=""
+        verdict=""
+        if [[ -n "$audit_output" ]] && echo "$audit_output" | jq empty 2>/dev/null; then
+            verdict=$(echo "$audit_output" | jq -r '.status // empty' 2>/dev/null)
+        fi
+        case "$verdict" in
+            pass|warn|fail) break ;;
+        esac
 
-    if ! _require_json "Audit" "$audit_output"; then
-        log_error "Review raw output: ${log_file}"
-        exit 1
-    fi
+        if [[ $attempt -lt $max_attempts ]]; then
+            cp "$log_file" "${log_file%.json}.attempt${attempt}.json"
+            log_warn "Audit reply had no readable pass, warn or fail verdict; asking the Audit agent again (attempt $((attempt + 1)) of ${max_attempts}). First reply saved to ${log_file%.json}.attempt${attempt}.json"
+            retry_note="\n\nReturn the complete report as one valid JSON object whose \"status\" is pass, warn or fail."
+            attempt=$((attempt + 1))
+            continue
+        fi
+
+        if [[ -z "$audit_output" ]]; then
+            log_error "Could not extract valid JSON from audit output. The agent said: $(agent_output_first_line "$raw_audit_output")"
+            log_error "Raw output saved to ${log_file}"
+            exit 1
+        fi
+        if ! _require_json "Audit" "$audit_output"; then
+            log_error "Review raw output: ${log_file}"
+            exit 1
+        fi
+        # Valid JSON without a verdict falls through to the final status check,
+        # which reports it as an audit that did not complete.
+        break
+    done
 
     # ── Report formatting ──────────────────────────────────────
     echo ""
