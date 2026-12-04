@@ -64,7 +64,7 @@ def test_validate_pass_and_fail(tmp_path):
     r = _speed(repo, env, {"status": "fail", "summary": "gap", "warnings": [],
                            "critical_gaps": [{"source_spec": "specs/tech/x.md", "description": "Missing X."}]},
                "validate", "specs")
-    assert r.returncode == 1 and "Validation FAILED" in _out(r) and "Missing X." in _out(r)
+    assert r.returncode == 1 and "1 critical gap(s) found" in _out(r) and "Validation FAILED" not in _out(r) and "Missing X." in _out(r)
 
 
 def test_validate_accepts_a_fenced_verdict(tmp_path):

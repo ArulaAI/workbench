@@ -204,10 +204,9 @@ cmd_validate() {
 
     if [[ "$status" == "fail" ]]; then
         echo ""
-        log_error "Validation FAILED — fix critical gaps before running 'speed plan'"
         local gap_count
         gap_count=$(echo "$validator_output" | jq '.critical_gaps | length')
-        log_error "${gap_count} critical gap(s) found"
+        log_error "${gap_count} critical gap(s) found — resolve them before running 'speed plan'"
         exit 1
     elif [[ "$status" == "pass" ]]; then
         echo ""
